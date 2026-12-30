@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>음료 주문번호 호출</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; background: #14161a; color: #fff; min-height: 100vh; }
+  button, input { font: inherit; border: 0; border-radius: 12px; padding: 14px 18px; }
+  button { cursor: pointer; font-weight: 700; background: #3a3f4a; color: #fff; }
+  input { background: #fff; color: #111; width: 100%; }
+  .yellow { background: #ffc72c; color: #111; }
+  .green { background: #1fa855; }
+  .red { background: #c8362f; }
+  .hidden { display: none !important; }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px; background: #b3120c; gap: 8px; flex-wrap: wrap; }
+  header h1 { font-size: 1.2rem; }
+  header button { padding: 8px 12px; font-size: .9rem; background: rgba(0,0,0,.3); }
+  .center { max-width: 440px; margin: 0 auto; padding: 32px 16px; text-align: center; display: grid; gap: 14px; }
+  .center button { font-size: 1.2rem; }
+  /* 전광판 */
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 12px; }
+  .col { background: #20242b; border-radius: 16px; padding: 14px; min-height: 60vh; }
+  .col h2 { text-align: center; font-size: clamp(1.3rem, 3vw, 2.4rem); padding-bottom: 10px; border-bottom: 4px solid #ffc72c; margin-bottom: 14px; }
+  .col.pending h2 { border-color: #2b7de9; }
+  .col.done h2 { border-color: #1fa855; }
+  .nums { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; }
+  .num { font-size: clamp(2.2rem, 6vw, 5.5rem); font-weight: 900; min-width: 1.8em; text-align: center; background: #2c313a; border-radius: 14px; padding: 0 .2em; }
+  .num.calling { background: #ffc72c; color: #111; }
+  .done .num { background: #1fa855; color: #fff; }
+  body.board header, body.board #popText { display: none; }
+  body.board .col { min-height: calc(100vh - 24px); }
+  body.board #popNum { font-size: min(60vw, 80vh); }
+  /* 관리자 */
+  .admin-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 12px; }
+  .bar { display: flex; gap: 8px; padding: 12px; }
+  .bar button { white-space: nowrap; font-size: 1.1rem; }
+  .row { display: flex; align-items: center; gap: 8px; background: #2c313a; border-radius: 12px; padding: 8px 10px; margin-bottom: 8px; flex-wrap: wrap; }
+  .row b { font-size: 1.7rem; min-width: 2.2em; color: #ffc72c; }
+  .row span { flex: 1; min-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+  .row input.assign-num { width: 78px; padding: 8px 10px; text-align: center; font-weight: 700; }
+  .row button { padding: 9px 11px; font-size: .92rem; }
+  /* 팝업 */
+  #popup { position: fixed; inset: 0; z-index: 10; background: rgba(0,0,0,.93); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  #popNum { font-size: min(45vw, 55vh); font-weight: 900; color: #ffc72c; line-height: 1.1; }
+  #popText { font-size: clamp(1.5rem, 5vw, 3.5rem); font-weight: 800; }
+  #popOk { margin-top: 24px; font-size: 1.5rem; padding: 18px 60px; }
+  #popup.alarm { animation: flash .6s infinite alternate; }
+  @keyframes flash { from { background: #0b6b33; } to { background: #b3120c; } }
+  .msg { color: #ffc72c; min-height: 1.4em; }
+  .sub { color: #b8c0cc; font-size: .95rem; }
+  #net { position: fixed; left: 8px; bottom: 8px; background: #c8362f; padding: 6px 10px; border-radius: 8px; font-size: .85rem; z-index: 20; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .settings { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin:12px; padding:16px; background:#20242b; border-radius:16px; }
+  .settings > div { flex:1; min-width:min(100%, 270px); }
+  .settings select { font:inherit; border-radius:10px; padding:11px; max-width:100%; color:#111; background:#fff; }
+  .settings h3 { margin-bottom:8px; }
+  .settings .sub { margin-top:7px; line-height:1.45; }
+  .order-tabs { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
+  .order-tabs button { padding:9px 12px; font-size:.9rem; }
+  #myWait .msg { font-size:.95rem; }
+  @media (max-width: 900px) { .admin-cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>🥤 음료 주문번호 호출</h1>
+  <nav>
+    <button onclick="go('my')">주문/알림</button>
+    <button onclick="go('board')">전광판</button>
+    <button onclick="go('admin')">관리자</button>
+  </nav>
+</header>
+
+<!-- 손님 휴대폰 -->
+<section id="my" class="hidden">
+  <div id="myForm" class="center">
+    <h2>주문하실 메뉴를 입력하세요</h2>
+    <input id="myMenu" type="text" maxlength="30" placeholder="예: 아메리카노 2, 카페라떼 1" onkeydown="if(event.key==='Enter')submitMenuOrder()" style="font-size:1.35rem;text-align:center">
+    <button class="yellow" id="mySubmitBtn" onclick="submitMenuOrder()">📝 주문 접수 및 알림 받기</button>
+    <p class="sub" id="myPolicy"></p>
+    <p class="msg" id="myMsg"></p>
+    <button id="myBack" class="hidden" onclick="returnToOrders()">기존 주문 확인</button>
+  </div>
+  <div id="myWait" class="center hidden">
+    <div id="myOrders" class="order-tabs"></div>
+    <p class="sub" id="myMenuLabel"></p>
+    <h2>배정된 주문번호</h2>
+    <div id="myNum" style="font-size:7rem;font-weight:900;color:#ffc72c">대기중</div>
+    <h2 id="myStatus"></h2>
+    <p>관리자가 번호를 할당한 뒤 <b>호출</b> 버튼을 누르면 소리와 화면 깜빡임(안드로이드는 진동 포함)으로 알려드려요.<br><b>이 화면을 켜 둔 채로 기다려 주세요.</b><br>아이폰은 무음 모드를 해제해 주세요.</p>
+    <button id="newOrderBtn" onclick="openNewOrder()">다른 메뉴 주문하기</button>
+    <p class="msg" id="myWaitMsg"></p>
+  </div>
+</section>
+
+<!-- 전광판 (전자칠판) -->
+<section id="board" class="hidden">
+  <div class="cols">
+    <div class="col"><h2>🍳 조리중</h2><div class="nums" id="bCooking"></div></div>
+    <div class="col done"><h2>✅ 조리완료</h2><div class="nums" id="bReady"></div></div>
+  </div>
+</section>
+
+<!-- 관리자 -->
+<section id="admin" class="hidden">
+  <div id="login" class="center">
+    <h2>관리자 로그인</h2>
+    <input id="pw" type="password" placeholder="비밀번호" onkeydown="if(event.key==='Enter')login()">
+    <button class="yellow" onclick="login()">들어가기</button>
+    <p class="msg" id="loginMsg"></p>
+  </div>
+  <div id="panel" class="hidden">
+    <div class="settings">
+      <div>
+        <h3>기기별 중복 주문 방지</h3>
+        <select id="duplicateMode" aria-label="중복 주문 방지 방식" onchange="modeDirty=true">
+          <option value="active">방지 ON · 미수령 주문 1건</option>
+          <option value="round">방지 ON · 운영 회차당 1회</option>
+          <option value="off">방지 OFF · 여러 주문 허용</option>
+        </select>
+        <button class="yellow" id="saveModeBtn" onclick="saveDuplicateMode()">설정 저장</button>
+        <p class="sub" id="modeStatus">서버 설정 확인 중…</p>
+      </div>
+      <div>
+        <h3>엑셀 다운로드 (.xlsx)</h3>
+        <button class="green" id="exportAll" onclick="exportOrders('all')">📥 전체 주문 내역</button>
+        <button class="green" id="exportCompleted" onclick="exportOrders('completed')">✅ 주문완료 내역</button>
+        <p class="sub" id="exportStatus">수령 및 번호 초기화 후에도 서버에 기록을 보존합니다.</p>
+      </div>
+    </div>
+    <div class="admin-cols">
+      <div class="col pending"><h2>📥 대기 주문 (번호 할당)</h2><div id="aPending"></div></div>
+      <div class="col"><h2>🍳 조리중 (호출 대기)</h2><div id="aCooking"></div></div>
+      <div class="col done"><h2>✅ 조리완료</h2><div id="aReady"></div></div>
+    </div>
+    <div class="bar" style="flex-wrap:wrap">
+      <button onclick="togglePwForm()">🔑 비밀번호 변경</button>
+      <button class="red" onclick="resetAll()">번호 1번부터 다시</button>
+      <button onclick="logout()">로그아웃</button>
+    </div>
+    <div id="pwForm" class="center hidden">
+      <input id="pwOld" type="password" placeholder="현재 비밀번호">
+      <input id="pwNew" type="password" placeholder="새 비밀번호 (4자 이상)">
+      <input id="pwNew2" type="password" placeholder="새 비밀번호 확인">
+      <button class="yellow" onclick="changePw()">변경하기</button>
+      <p class="msg" id="pwMsg"></p>
+    </div>
+  </div>
+</section>
+
+<div id="popup" class="hidden">
+  <div id="popText"></div>
+  <div id="popNum"></div>
+  <button id="popOk" class="yellow hidden" onclick="stopAlarm()">확인</button>
+</div>
+<div id="net" class="hidden">연결이 불안정합니다. 다시 시도 중…</div>
+
+<script>
+// ▼▼▼ Apps Script 배포 후 받은 웹 앱 URL(/exec 로 끝남)을 따옴표 안에 붙여넣으세요 ▼▼▼
+const API_URL = 'https://script.google.com/macros/s/AKfycbwTB1NUL6pmvEmmcq7hUVW02izVLJzVdlREZP3Uu5liWVx7Q8TV74AbdRBjeLracHgi3A/exec';
+// ▲▲▲
+
+const $ = id => document.getElementById(id);
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} }
+};
+let view = 'my', state = null, token = store.get('token');
+let lastCallSeq = null, queue = [], showing = false, activeCall = null, alarmTimer = null, audio = null, busy = false;
+const assignDrafts = Object.create(null);
+let modeDirty = false, submitting = false, newOrderForm = false, exporting = false;
+let guestDraftMemory = null, mineMemory = null, deviceMemory = '';
+function randomId(prefix) {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) return prefix + crypto.randomUUID();
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) return prefix + Array.from(crypto.getRandomValues(new Uint8Array(16)), b=>b.toString(16).padStart(2,'0')).join('');
+  return prefix + Date.now() + '_' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+}
+function deviceId() {
+  let id = store.get('device_id_v2') || deviceMemory;
+  if (!id) { id = randomId('dev_'); store.set('device_id_v2', id); deviceMemory = id; }
+  return id;
+}
+function storageWorks() {
+  try { localStorage.setItem('__order_test', '1'); localStorage.removeItem('__order_test'); return true; }
+  catch(e) { return false; }
+}
+deviceId();
+const modeLabels = {
+  active:'중복 방지 ON: 미수령 주문이 있는 동안 추가 주문 불가',
+  round:'중복 방지 ON: 현재 운영 회차에서 기기당 1회 (관리자 취소 시 재주문 가능)',
+  off:'중복 방지 OFF: 여러 주문 가능'
+};
+
+
+async function load() {
+  if (view === 'admin' && token) return send({action:'state',token});
+  const r = await fetch(API_URL + '?t=' + Date.now(), { cache: 'no-store' });
+  return r.json();
+}
+async function send(data) {
+  const r = await fetch(API_URL, { method: 'POST', body: JSON.stringify(data) });
+  return r.json();
+}
+async function sendGuest(data) {
+  const r = await fetch(API_URL, { method: 'POST', body: JSON.stringify(data) });
+  return r.json();
+}
+let timer = null, polling = false;
+async function poll() {
+  clearTimeout(timer);
+  if (polling) return;
+  polling = true;
+  try {
+    const res = await load();
+    if (res.ok && res.state) {
+      // 화면 전환 또는 로그아웃 중 도착한 관리자 응답은 공개 화면에서 무시.
+      if (!(res.state.admin && (view!=='admin' || !token)) && !(view==='admin' && token && state?.admin && !res.state.admin)) apply(res.state);
+      $('net').classList.add('hidden');
+    } else if (res.auth === false && view === 'admin' && token) {
+      // 구 서버의 관리자 상태 조회 미지원 시 기존 로그인 화면을 유지하지 않음.
+      logout(false);
+      $('loginMsg').textContent = res.error || '다시 로그인해 주세요.';
+    } else throw new Error(res.error || '상태 조회 실패');
+  } catch (e) {
+    $('net').classList.remove('hidden');
+  }
+  polling = false;
+  clearTimeout(timer);
+  timer = setTimeout(poll, view==='my' && (!mine() || (state && !trackedActive().length)) ? 8000 : 3000);
+}
+
+function normalizeState(s) {
+  const orders = (s.orders || []).map(o => ({
+    id: o.id || o.reqId || ('ord_' + o.n + '_' + (o.seq || 0)),
+    n: o.n === '' || o.n === undefined || o.n === null ? null : Number(o.n),
+    memo: o.memo || o.menu || '',
+    status: o.status || (o.n ? 'cooking' : 'pending'),
+    seq: Number(o.seq || 0),
+    callSeq: Number(o.callSeq || 0),
+    orderedAt: o.orderedAt || '', assignedAt: o.assignedAt || '', readyAt: o.readyAt || ''
+  }));
+  return {
+    apiVersion: Number(s.apiVersion || 0),
+    admin: s.admin===true,
+    duplicateMode: s.duplicateMode || null,
+    closedOrders: Array.isArray(s.closedOrders) ? s.closedOrders : [],
+    usedNumbers: Array.isArray(s.usedNumbers) ? s.usedNumbers.map(Number) : orders.map(o=>o.n),
+    date: s.date || '', 
+    round: Number(s.round || 0),
+    seq: Number(s.seq || 0),
+    callSeq: Number(s.callSeq || 0),
+    orders
+  };
+}
+
+function apply(raw) {
+  const s = normalizeState(raw);
+  if (state && s.apiVersion === state.apiVersion &&
+      (s.round < state.round || (s.round === state.round && s.seq < state.seq))) return;
+  const prevCallSeq = lastCallSeq;
+  state = s;
+
+  if (prevCallSeq !== null && s.callSeq > prevCallSeq && view !== 'my') {
+    const calledOrders = s.orders
+      .filter(o => o.n !== null && o.callSeq > prevCallSeq)
+      .sort((a, b) => a.callSeq - b.callSeq);
+    calledOrders.forEach(o => queue.push({ n: o.n, status: o.status, callSeq: o.callSeq }));
+  }
+  lastCallSeq = s.callSeq;
+  render();
+  showNext();
+  checkMine();
+}
+
+function nextAvailableNumber() {
+  if (!state) return 1;
+  const used = new Set(state.usedNumbers.filter(n => n >= 1));
+  let n = 1;
+  while (used.has(n)) n++;
+  return n;
+}
+
+function render() {
+  if (!state) return;
+  renderSettings();
+  const pending = state.orders.filter(o => o.status === 'pending' || o.n === null);
+  const cooking = state.orders.filter(o => o.status === 'cooking' && o.n !== null);
+  const ready = state.orders.filter(o => o.status === 'ready' && o.n !== null)
+    .sort((a, b) => b.seq - a.seq);
+
+  fillNums($('bCooking'), cooking);
+  fillNums($('bReady'), ready);
+
+  fillPendingRows($('aPending'), pending);
+  fillCookingRows($('aCooking'), cooking);
+  fillReadyRows($('aReady'), ready);
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function fillNums(box, list) {
+  const callingN = activeCall ? activeCall.n : null;
+  box.replaceChildren(...list.map(o => {
+    const cls = o.n === callingN ? 'num calling' : 'num';
+    return el('div', cls, o.n);
+  }));
+}
+
+function fillPendingRows(box, list) {
+  const suggested = nextAvailableNumber();
+  box.replaceChildren(...list.map(o => {
+    const row = el('div', 'row');
+    const menuLabel = el('span', '', o.memo || '(메뉴 미입력)');
+    const numInput = document.createElement('input');
+    numInput.type = 'number';
+    numInput.min = '1';
+    numInput.className = 'assign-num';
+    numInput.placeholder = '번호';
+    numInput.value = assignDrafts[o.id] ?? suggested;
+    numInput.oninput = () => { assignDrafts[o.id] = numInput.value; };
+
+    const assignBtn = el('button', 'yellow', '번호 할당');
+    assignBtn.onclick = () => {
+      const n = Number(numInput.value);
+      if (!Number.isSafeInteger(n) || n < 1) { alert('1 이상의 번호를 입력해 주세요.'); return; }
+      act({ action: 'assign', id: o.id, n });
+    };
+    const delBtn = el('button', 'red', '삭제');
+    delBtn.onclick = () => {
+      if (confirm('대기 주문을 삭제할까요?')) act({ action: 'remove', id: o.id });
+    };
+    row.append(menuLabel, numInput, assignBtn, delBtn);
+    return row;
+  }));
+}
+
+function fillCookingRows(box, list) {
+  box.replaceChildren(...list.map(o => {
+    const row = el('div', 'row');
+    const callBtn = el('button', 'yellow', '📣 호출');
+    callBtn.onclick = () => act({ action: 'call', n: o.n, id: o.id });
+
+    const doneBtn = el('button', 'green', '조리완료');
+    doneBtn.onclick = () => act({ action: 'ready', n: o.n, id: o.id });
+
+    const cancelBtn = el('button', 'red', '취소');
+    cancelBtn.onclick = () => {
+      if (confirm(o.n + '번 주문을 취소할까요?')) act({ action: 'remove', n: o.n, id: o.id });
+    };
+    row.append(el('b', '', o.n + '번'), el('span', '', o.memo), callBtn, doneBtn, cancelBtn);
+    return row;
+  }));
+}
+
+function fillReadyRows(box, list) {
+  box.replaceChildren(...list.map(o => {
+    const row = el('div', 'row');
+    const recallBtn = el('button', 'yellow', '📣 다시 호출');
+    recallBtn.onclick = () => act({ action: 'call', n: o.n, id: o.id });
+
+    const pickupBtn = el('button', 'green', '수령');
+    pickupBtn.onclick = () => act({ action: 'remove', n: o.n, id: o.id });
+
+    const undoBtn = el('button', '', '되돌리기');
+    undoBtn.onclick = () => act({ action: 'undo', n: o.n, id: o.id });
+    row.append(el('b', '', o.n + '번'), el('span', '', o.memo), recallBtn, pickupBtn, undoBtn);
+    return row;
+  }));
+}
+
+function showNext() {
+  if (showing || !queue.length || view === 'my') return;
+  showing = true;
+  activeCall = queue[0];
+  render();
+  $('popText').textContent = activeCall.status === 'ready' ? '음료가 준비되었습니다' : '주문번호를 호출합니다';
+  $('popNum').textContent = activeCall.n;
+  $('popOk').classList.add('hidden');
+  $('popup').classList.remove('hidden', 'alarm');
+  setTimeout(() => {
+    queue.shift();
+    activeCall = null;
+    showing = false;
+    $('popup').classList.add('hidden');
+    render();
+    showNext();
+  }, view === 'board' ? 4000 : 1500);
+}
+
+/* ---------- 손님: 메뉴 접수 후 번호 배정·호출 대기 ---------- */
+function myList() {
+  try {
+    const raw = store.get('mine_v2') || mineMemory;
+    if(raw) return JSON.parse(raw);
+    const old = JSON.parse(store.get('mine') || 'null');
+    if(old) return [old];
+  } catch(e) {}
+  return [];
+}
+function saveMyList(list) {
+  const raw = JSON.stringify(list);
+  mineMemory = raw; store.set('mine_v2', raw); store.del('mine');
+}
+let selectedId = store.get('selected_order_v2') || '';
+function mine() {
+  const list = myList();
+  return list.find(m=>m.id===selectedId) || list[list.length-1] || null;
+}
+function selectMine(id) {
+  selectedId=id; store.set('selected_order_v2', id); newOrderForm=false;
+  showMine(); checkMine();
+}
+function trackedActive() {
+  if(!state) return [];
+  const ids = new Set(myList().filter(m=>m.round===state.round && m.date===state.date).map(m=>m.id));
+  return state.orders.filter(o=>ids.has(o.id));
+}
+function localBlocked() {
+  if (!state || state.apiVersion<2) return false;
+  const current=myList().filter(m=>m.round===state.round && m.date===state.date);
+  return state.duplicateMode==='active' && trackedActive().length>0 ||
+    state.duplicateMode==='round' && current.some(m=>m.status!=='cancelled' && (state.orders.some(o=>o.id===m.id) || m.status==='collected'));
+}
+function readDraft() {
+  try { return JSON.parse(store.get('request_draft_v2') || guestDraftMemory || 'null'); } catch(e) { return null; }
+}
+function writeDraft(d) {
+  guestDraftMemory=d?JSON.stringify(d):null;
+  if(d) store.set('request_draft_v2',guestDraftMemory); else store.del('request_draft_v2');
+}
+function rememberOrder(o, menu, round) {
+  if (!o || !o.id) return;
+  const list=myList().filter(m=>m.id!==o.id);
+  const prior=myList().find(m=>m.id===o.id);
+  list.push({id:o.id, menu:o.memo||menu, n:o.n, status:o.status||'pending',
+    date:state.date, round:round, ackedCallSeq:prior?.ackedCallSeq||0});
+  saveMyList(list);
+  selectMine(o.id);
+}
+async function submitMenuOrder() {
+  if(submitting) return;
+  const menu=$('myMenu').value.trim();
+  if(!menu) { $('myMsg').textContent='메뉴를 입력해 주세요.'; return; }
+  if(!state || state.apiVersion<2) { $('myMsg').textContent='서버 업데이트 후 주문할 수 있습니다. 관리자에게 문의해 주세요.'; return; }
+  if(!storageWorks() && state.duplicateMode!=='off') {
+    $('myMsg').textContent='기기 확인을 위해 브라우저의 사이트 데이터 저장을 허용해 주세요.'; return;
+  }
+  unlockAudio();
+  if(navigator.vibrate) navigator.vibrate(100);
+  keepAwake();
+  let draft=readDraft();
+  if(draft && draft.menu!==menu) {
+    $('myMsg').textContent='이전 주문의 접수 결과를 먼저 확인해 주세요. 저장된 메뉴로 복원합니다.';
+    $('myMenu').value=draft.menu;
+    return;
+  }
+  if(!draft) { draft={id:randomId('req_'),menu,round:state.round}; writeDraft(draft); }
+  submitting=true; $('mySubmitBtn').disabled=true; $('myMsg').textContent='주문 접수 중…';
+  try {
+    const res=await sendGuest({action:'request',menu,reqId:draft.id,deviceId:deviceId(),expectedRound:draft.round});
+    if(res.state) apply(res.state);
+    if(!res.ok || !res.state) {
+      $('myMsg').textContent=res.error || '주문 접수에 실패했습니다.';
+      if(res.code==='DUPLICATE_DEVICE' && res.order && res.state) {
+        writeDraft(null);
+        rememberOrder(res.order,menu,res.orderRound);
+        $('myWaitMsg').textContent=res.error;
+      } else if(['INVALID_REQUEST','ROUND_CHANGED','ID_CONFLICT'].includes(res.code)) writeDraft(null);
+      return;
+    }
+    writeDraft(null);
+    rememberOrder(res.order,menu,res.orderRound);
+    $('myMenu').value=''; $('myMsg').textContent='';
+  } catch(e) {
+    $('myMsg').textContent='접수 결과를 확인하지 못했습니다. 같은 메뉴로 다시 눌러 주세요(중복 접수되지 않습니다).';
+  } finally { submitting=false; $('mySubmitBtn').disabled=false; }
+}
+function showMine() {
+  const m=mine(), list=myList();
+  const showForm=newOrderForm || !m;
+  $('myForm').classList.toggle('hidden',!showForm);
+  $('myWait').classList.toggle('hidden',showForm);
+  $('myBack').classList.toggle('hidden',!m);
+  if(m) {
+    $('myMenuLabel').textContent='주문 메뉴: '+(m.menu||'');
+    $('myNum').textContent=m.n||'대기중';
+    $('myOrders').replaceChildren(...list.filter(x=>x.round===m.round && x.date===m.date).map(x=>{
+      const btn=el('button',x.id===m.id?'yellow':'',x.n?x.n+'번':(x.menu||'대기 주문').slice(0,14));
+      btn.onclick=()=>selectMine(x.id);
+      return btn;
+    }));
+  }
+  const draft=readDraft();
+  if(showForm && draft && !$('myMenu').value) $('myMenu').value=draft.menu;
+}
+function checkMine() {
+  if(view!=='my' || !state) return;
+  const list=myList(); let changed=false;
+  for(const m of list) {
+    const o=(m.round===state.round && m.date===state.date)?state.orders.find(x=>x.id===m.id):null;
+    if(o && (m.n!==o.n || m.status!==o.status)) {m.n=o.n; m.status=o.status; changed=true;}
+    else if(!o) {
+      const closed=(m.round===state.round && m.date===state.date)?state.closedOrders.find(x=>x.id===m.id):null;
+      if(closed && m.status!==closed.status) {m.status=closed.status; changed=true;}
+      else if(!closed && ['pending','cooking','ready'].includes(m.status)) {m.status='closed';changed=true;}
+    }
+  }
+  if(changed) {saveMyList(list); showMine();}
+  const m=mine();
+  $('myPolicy').textContent=state.apiVersion>=2?(modeLabels[state.duplicateMode]||''):'서버 업데이트가 필요합니다.';
+  const blocked=localBlocked();
+  $('newOrderBtn').disabled=blocked;
+  $('myWaitMsg').textContent=blocked?(modeLabels[state.duplicateMode]||''):'';
+  if(m) {
+    const o=state.orders.find(x=>x.id===m.id && m.round===state.round && m.date===state.date);
+    $('myNum').textContent=o?(o.n||'대기중'):(m.n||'종료');
+    $('myStatus').textContent=!o?(m.status==='collected'?'✅ 수령 완료된 주문입니다':m.status==='cancelled'?'취소된 주문입니다':'수령 완료 또는 운영 회차가 종료된 주문입니다'):
+      o.n===null?'📥 메뉴 접수 완료 · 번호 할당 대기중':
+      o.status==='ready'?'✅ 조리완료! 받아 가세요':'🍳 '+o.n+'번 배정됨 · 호출 대기중';
+  }
+  if(!alarmTimer) {
+    const alarm=state.orders.filter(o=>{
+      const tracked=list.find(m=>m.id===o.id && m.round===state.round && m.date===state.date);
+      return tracked && o.n!==null && o.callSeq>(tracked.ackedCallSeq||0);
+    }).sort((a,b)=>a.callSeq-b.callSeq)[0];
+    if(alarm) {selectedId=alarm.id; newOrderForm=false; showMine(); ring(alarm);}
+  }
+}
+function openNewOrder() {
+  if(localBlocked()) {checkMine(); return;}
+  newOrderForm=true; $('myMsg').textContent=''; showMine();
+}
+function returnToOrders() {newOrderForm=false; showMine(); checkMine();}
+function ring(o) {
+  $('popText').textContent = '음료가 나왔습니다!';
+  $('popNum').textContent = o.n;
+  $('popOk').classList.remove('hidden');
+  $('popup').classList.remove('hidden');
+  $('popup').classList.add('alarm');
+  $('popup').dataset.callSeq = o.callSeq;
+  $('popup').dataset.orderId = o.id;
+  const once = () => { if (navigator.vibrate) navigator.vibrate([500, 200, 500, 200, 500]); beep(); };
+  once();
+  alarmTimer = setInterval(once, 2500);
+}
+function stopAlarm(advance=true) {
+  clearInterval(alarmTimer);
+  alarmTimer = null;
+  if (navigator.vibrate) navigator.vibrate(0);
+  const list=myList();
+  const m=list.find(x=>x.id===$('popup').dataset.orderId);
+  if(m) {m.ackedCallSeq=Number($('popup').dataset.callSeq||0); saveMyList(list);}
+  $('popup').classList.add('hidden');
+  $('popup').classList.remove('alarm');
+  if(advance && view==='my') checkMine();
+}
+
+function unlockAudio() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  if (!audio) audio = new Ctx();
+  audio.resume();
+  if (navigator.audioSession) navigator.audioSession.type = 'playback';
+}
+function beep() {
+  if (!audio) return;
+  [0, .25, .5].forEach((t, i) => {
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = [880, 1100, 1320][i];
+    g.gain.value = .5;
+    o.connect(g); g.connect(audio.destination);
+    o.start(audio.currentTime + t);
+    o.stop(audio.currentTime + t + .2);
+  });
+}
+function keepAwake() {
+  if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    if (mine() || view === 'board') keepAwake();
+    poll();
+  }
+});
+document.addEventListener('click', () => { if (audio) audio.resume(); });
+
+$('board').addEventListener('click', () => {
+  keepAwake();
+  const root = document.documentElement;
+  if (!document.fullscreenElement && root.requestFullscreen) root.requestFullscreen().catch(() => {});
+});
+
+async function login() {
+  unlockAudio();
+  $('loginMsg').textContent = '확인 중…';
+  try {
+    const res = await send({ action: 'login', password: $('pw').value });
+    if (!res.ok) { $('loginMsg').textContent = res.error; return; }
+    token = res.token; store.set('token', token);
+    $('pw').value = ''; $('loginMsg').textContent = '';
+    showAdmin(); apply(res.state); poll();
+  } catch (e) { $('loginMsg').textContent = '연결에 실패했습니다.'; }
+}
+function showAdmin() {
+  $('login').classList.toggle('hidden', !!token);
+  $('panel').classList.toggle('hidden', !token);
+}
+function logout(notifyServer=true) {
+  const old=token; token=null; modeDirty=false; if(state?.admin) {state.admin=false; state.orders.forEach(o=>{o.memo='';});} store.del('token'); showAdmin();
+  if(notifyServer && old) send({action:'logout',token:old}).catch(()=>{});
+}
+
+async function act(data) {
+  if (busy || !token) return false;
+  if (!state || state.apiVersion<2) { alert('서버를 최신 Code.gs로 배포해 주세요.'); return false; }
+  busy = true;
+  let ok = false;
+  try {
+    const res = await send(Object.assign({ token: token }, data));
+    if (res.ok) {
+      ok = true;
+      apply(res.state);
+    } else {
+      if (res.auth === false) logout();
+      alert(res.error);
+    }
+  } catch (e) {
+    alert('서버 연결에 실패했습니다. 잠시 후 다시 눌러 주세요.');
+  }
+  busy = false;
+  return ok;
+}
+
+function resetAll() {
+  if (confirm('현재 운영 회차를 종료하고 1번부터 다시 시작할까요? 미완료 주문은 초기화 처리되며 모든 주문 내역은 엑셀용으로 보존됩니다.')) act({ action: 'reset' });
+}
+function togglePwForm() { $('pwForm').classList.toggle('hidden'); $('pwMsg').textContent = ''; }
+async function changePw() {
+  const a = $('pwNew').value;
+  if (a !== $('pwNew2').value) { $('pwMsg').textContent = '새 비밀번호가 서로 다릅니다.'; return; }
+  try {
+    const res = await send({ action: 'changePassword', token: token, oldPassword: $('pwOld').value, newPassword: a });
+    if (!res.ok) { $('pwMsg').textContent = res.error; if (res.auth === false) logout(); return; }
+    token = res.token; store.set('token', token);
+    ['pwOld', 'pwNew', 'pwNew2'].forEach(id => $(id).value = '');
+    $('pwMsg').textContent = '비밀번호가 변경되었습니다.';
+  } catch (e) { $('pwMsg').textContent = '연결에 실패했습니다.'; }
+}
+
+function renderSettings() {
+  const supported=state?.apiVersion>=2;
+  ['duplicateMode','saveModeBtn','exportAll','exportCompleted'].forEach(id=>$(id).disabled=!supported);
+  $('modeStatus').textContent=supported?(modeLabels[state.duplicateMode]||'설정 확인 중…'):'서버 업데이트 필요: 제공된 Code.gs를 배포하세요.';
+  if(supported && !modeDirty) $('duplicateMode').value=state.duplicateMode;
+}
+async function saveDuplicateMode() {
+  const value=$('duplicateMode').value;
+  if(await act({action:'setDuplicateMode',mode:value})) {
+    modeDirty=false; renderSettings(); $('modeStatus').textContent+=' · 저장 완료';
+  }
+}
+const STATUS_TEXT={pending:'번호 할당 대기',cooking:'조리중',ready:'조리완료 (미수령)',collected:'수령완료',cancelled:'취소',reset:'회차 종료 (미완료)'};
+async function exportOrders(kind) {
+  if(exporting || !token || state?.apiVersion<2) return;
+  exporting=true; $('exportStatus').textContent='엑셀 생성 중…';
+  try {
+    const res=await send({action:'export',token,kind});
+    if(!res.ok) {if(res.auth===false) logout(false); throw new Error(res.error||'다운로드 실패');}
+    if(!Array.isArray(res.rows)) throw new Error('서버 자료 형식이 올바르지 않습니다.');
+    const headers=['운영 회차','주문일','주문번호','주문 메뉴','처리 상태','접수 시각','번호 배정 시각','조리 완료 시각','수령 완료 시각','종료 시각'];
+    const rows=res.rows.map(o=>[o.round,o.date,o.n??'',o.memo,STATUS_TEXT[o.status]||o.status,o.orderedAt,o.assignedAt,o.readyAt,o.pickedUpAt,o.closedAt]);
+    const filename=(kind==='all'?'전체_주문내역':'주문완료_내역')+'_'+new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'})+'.xlsx';
+    downloadXlsx([headers,...rows],kind==='all'?'전체 주문':'주문완료',filename);
+    $('exportStatus').textContent=rows.length+'건의 엑셀 다운로드를 시작했습니다.';
+  } catch(e) { $('exportStatus').textContent='다운로드 실패: '+e.message; }
+  finally {exporting=false;}
+}
+
+// 별도 CDN 또는 라이브러리가 없어도 작동하는 간단한 OOXML XLSX 생성기.
+const utf8=new TextEncoder();
+function xmlText(value) {
+  return String(value??'').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g,'')
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+}
+function colName(i) {
+  let s=''; for(i++;i;i=Math.floor((i-1)/26)) s=String.fromCharCode(65+(i-1)%26)+s;
+  return s;
+}
+function crc32(bytes) {
+  let crc=0xffffffff;
+  for(const b of bytes) {
+    crc^=b;
+    for(let k=0;k<8;k++) crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+  }
+  return (crc^0xffffffff)>>>0;
+}
+function zipStore(files) {
+  const chunks=[], central=[]; let cursor=0, centralLength=0;
+  for(const [filename,content] of Object.entries(files)) {
+    const name=utf8.encode(filename), data=utf8.encode(content), crc=crc32(data);
+    const h=new Uint8Array(30+name.length), hv=new DataView(h.buffer);
+    hv.setUint32(0,0x04034b50,true); hv.setUint16(4,20,true); hv.setUint16(6,0x800,true);
+    hv.setUint16(12,33,true); hv.setUint32(14,crc,true); hv.setUint32(18,data.length,true); hv.setUint32(22,data.length,true);
+    hv.setUint16(26,name.length,true); h.set(name,30); chunks.push(h,data);
+    const c=new Uint8Array(46+name.length), cv=new DataView(c.buffer);
+    cv.setUint32(0,0x02014b50,true); cv.setUint16(4,20,true); cv.setUint16(6,20,true); cv.setUint16(8,0x800,true);
+    cv.setUint16(14,33,true); cv.setUint32(16,crc,true); cv.setUint32(20,data.length,true); cv.setUint32(24,data.length,true);
+    cv.setUint16(28,name.length,true); cv.setUint32(42,cursor,true); c.set(name,46);
+    central.push(c); centralLength+=c.length; cursor+=h.length+data.length;
+  }
+  const end=new Uint8Array(22), ev=new DataView(end.buffer);
+  ev.setUint32(0,0x06054b50,true); ev.setUint16(8,central.length,true); ev.setUint16(10,central.length,true);
+  ev.setUint32(12,centralLength,true); ev.setUint32(16,cursor,true);
+  return new Blob([...chunks,...central,end],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+function buildXlsx(rows,sheetName) {
+  const decl='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const sheetRows=rows.map((r,i)=>'<row r="'+(i+1)+'">'+r.map((v,j)=>{
+    const ref=colName(j)+(i+1);
+    if(typeof v==='number' && Number.isFinite(v)) return '<c r="'+ref+'"'+(i===0?' s="1"':'')+'><v>'+v+'</v></c>';
+    // 문자열을 수식이 아닌 inlineStr로 기록하여 수식 삽입을 방지.
+    return '<c r="'+ref+'" t="inlineStr"'+(i===0?' s="1"':'')+'><is><t xml:space="preserve">'+xmlText(v)+'</t></is></c>';
+  }).join('')+'</row>').join('');
+  return zipStore({
+    '[Content_Types].xml':decl+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
+    '_rels/.rels':decl+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+    'xl/workbook.xml':decl+'<workbook xmlns="'+ns+'" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="'+xmlText(sheetName)+'" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels':decl+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
+    'xl/styles.xml':decl+'<styleSheet xmlns="'+ns+'"><fonts count="2"><font><sz val="11"/><name val="맑은 고딕"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="맑은 고딕"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF17643B"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>',
+    'xl/worksheets/sheet1.xml':decl+'<worksheet xmlns="'+ns+'"><dimension ref="A1:J'+rows.length+'"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="17"/><cols><col min="1" max="3" width="14" customWidth="1"/><col min="4" max="4" width="38" customWidth="1"/><col min="5" max="5" width="24" customWidth="1"/><col min="6" max="10" width="23" customWidth="1"/></cols><sheetData>'+sheetRows+'</sheetData><autoFilter ref="A1:J'+rows.length+'"/></worksheet>'
+  });
+}
+function downloadXlsx(rows,sheetName,filename) {
+  const url=URL.createObjectURL(buildXlsx(rows,sheetName));
+  const a=document.createElement('a'); a.href=url; a.download=filename;
+  document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+
+
+function go(v) { location.hash = v; }
+function route() {
+  if (alarmTimer) stopAlarm(false);
+  const h = location.hash.slice(1);
+  view = ['my', 'board', 'admin'].includes(h) ? h : 'my';
+  if(view!=='admin' && state?.admin) {state.admin=false; state.orders.forEach(o=>{o.memo='';});}
+  queue = [];
+  activeCall = null;
+  showing = false;
+  $('popup').classList.add('hidden');
+  ['my', 'board', 'admin'].forEach(id => $(id).classList.toggle('hidden', id !== view));
+  document.body.classList.toggle('board', view === 'board');
+  showMine(); showAdmin(); render(); checkMine();
+  if (API_URL.startsWith('http')) poll();
+}
+window.addEventListener('hashchange', route);
+window.addEventListener('storage', e => {
+  if(e.key==='mine_v2' && view==='my') {showMine();checkMine();}
+});
+route();
+if (!API_URL.startsWith('http')) alert('index.html의 API_URL에 Apps Script 웹 앱 URL을 먼저 붙여넣어 주세요.');
+</script>
+</body>
+</html>
